@@ -11,7 +11,12 @@ name = "truce"
 path = "src/main.rs"
 
 [dependencies]
+anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "net", "signal"] }
+tracing-subscriber = "0.3.24"
+truce-core = { version = "0.1.0", path = "../truce-core" }
+truce-hub = { version = "0.1.0", path = "../truce-hub" }
 
 [lints]
 workspace = true

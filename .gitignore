@@ -1,3 +1,5 @@
 /target
 # Holds member tokens: never commit.
 .truce/
+# The default hub database.
+truce-hub.db*

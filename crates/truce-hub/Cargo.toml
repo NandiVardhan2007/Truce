@@ -8,3 +8,21 @@ repository.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
+getrandom = "0.4.4"
+serde_json.workspace = true
+sha2 = "0.11.3"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite"] }
+subtle = "2.6.1"
+thiserror.workspace = true
+tokio = { version = "1.55.0", features = ["macros", "net", "rt", "sync", "time"] }
+tracing = "0.1.45"
+truce-core = { version = "0.1.0", path = "../truce-core" }
+
+[dev-dependencies]
+futures-util = "0.3.34"
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["rt-multi-thread"] }
+tokio-tungstenite = "0.30.0"
