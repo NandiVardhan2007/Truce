@@ -192,4 +192,7 @@ cargo test
 
 ## License
 
-Not chosen yet.
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
+
+Unless you say otherwise, any contribution you submit to Truce is licensed the same way, without any
+additional terms.
