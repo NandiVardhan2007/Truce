@@ -10,6 +10,10 @@ repository.workspace = true
 name = "truce"
 path = "src/main.rs"
 
+[[example]]
+name = "demo"
+path = "../../demo/demo.rs"
+
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
