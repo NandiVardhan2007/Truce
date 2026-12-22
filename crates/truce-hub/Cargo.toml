@@ -1,0 +1,10 @@
+[package]
+name = "truce-hub"
+description = "Truce's shared room server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true

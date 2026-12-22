@@ -1,0 +1,17 @@
+[package]
+name = "truce-cli"
+description = "Your AIs agree before your code collides"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "truce"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+
+[lints]
+workspace = true

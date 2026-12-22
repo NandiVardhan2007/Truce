@@ -1,0 +1,10 @@
+[package]
+name = "truce-mcp"
+description = "Truce's MCP server, hub client and merge check"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
