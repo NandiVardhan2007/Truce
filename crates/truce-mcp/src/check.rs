@@ -1,15 +1,26 @@
-//! The check before merging: local git changes against the room.
+//! The check before merging: local git changes against the room's claims and
+//! contract.
 
-use std::{collections::BTreeSet, path::Path, process::Stdio};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+    process::Stdio,
+};
 
 use serde::Serialize;
 use thiserror::Error;
 use tokio::process::Command;
-use truce_core::pattern;
+use truce_core::{contract, pattern};
 
-use crate::{client::View, project::CONFIG_FILE};
+use crate::{
+    client::View,
+    contract_file::{self, CONTRACT_FILE},
+    project::CONFIG_FILE,
+    routes,
+};
 
-pub const CONTRACT_FILE: &str = "truce.contract.yaml";
+/// New files larger than this are data or generated code, not routes to check.
+const MAX_SCANNED_BYTES: u64 = 512 * 1024;
 /// More than this would only flood the AI's context.
 const MAX_REPORTED: usize = 100;
 
@@ -52,15 +63,32 @@ pub enum Severity {
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     ClaimedByOther,
+    ContractInvalid,
+    ContractDiffers,
+    ContractMissing,
     ProposalWaiting,
+    RouteNotInContract,
     Unclaimed,
 }
 
-/// Checks the repo that contains `dir`. Changes are counted from where the work
-/// left `base`, by default the remote's main branch.
-pub async fn check(dir: &Path, base: Option<&str>, view: &View) -> Result<Report, CheckError> {
-    let files = changed_files(dir, base).await?;
-    let mut conflicts = claim_conflicts(&files, view);
+/// Checks the project in `root`. Changes are counted from where the work left
+/// `base`, by default the remote's main branch.
+pub async fn check(root: &Path, base: Option<&str>, view: &View) -> Result<Report, CheckError> {
+    let changes = Changes::find(root, base).await?;
+    let mut conflicts = claim_conflicts(&changes.files, view);
+    conflicts.extend(contract_conflicts(root, view));
+    for (file, line, text) in changes.added_code().await? {
+        for route in routes::find(&text) {
+            if let Some(problem) = routes::problem(&route, &view.state.contract.doc) {
+                conflicts.push(Conflict {
+                    severity: Severity::Warning,
+                    kind: Kind::RouteNotInContract,
+                    file: Some(file.clone()),
+                    detail: format!("line {line}: {problem}"),
+                });
+            }
+        }
+    }
     conflicts.extend(view.state.awaiting(view.you).map(|p| Conflict {
         severity: Severity::Warning,
         kind: Kind::ProposalWaiting,
@@ -75,8 +103,57 @@ pub async fn check(dir: &Path, base: Option<&str>, view: &View) -> Result<Report
     Ok(report(conflicts))
 }
 
+/// Compares the project's contract file with the agreed contract.
+fn contract_conflicts(root: &Path, view: &View) -> Vec<Conflict> {
+    let agreed = &view.state.contract;
+    let conflict = |severity, kind, detail| Conflict {
+        severity,
+        kind,
+        file: Some(CONTRACT_FILE.into()),
+        detail,
+    };
+    let local = match contract_file::load(root) {
+        Ok(Some(doc)) => doc,
+        Ok(None) if agreed.version == 0 => return vec![],
+        Ok(None) => {
+            return vec![conflict(
+                Severity::Warning,
+                Kind::ContractMissing,
+                "there is no contract file; truce_contract_get with write_file creates it".into(),
+            )];
+        }
+        Err(error) => {
+            let detail = error.to_string();
+            return vec![conflict(Severity::Error, Kind::ContractInvalid, detail)];
+        }
+    };
+    let locally: BTreeSet<_> = contract::targets(&local).collect();
+    contract::diff(&local, &agreed.doc)
+        .into_iter()
+        .map(|change| {
+            let target = &change.target;
+            let detail = if change.value.is_none() {
+                format!("{target} is in your file but was never agreed; propose it or remove it")
+            } else if locally.contains(target) {
+                format!(
+                    "{target} differs from version {} of the contract; propose your change, \
+                     or call truce_contract_get with write_file",
+                    agreed.version
+                )
+            } else {
+                format!(
+                    "{target} was agreed but is missing from your file; \
+                     call truce_contract_get with write_file"
+                )
+            };
+            conflict(Severity::Error, Kind::ContractDiffers, detail)
+        })
+        .collect()
+}
+
 fn report(mut conflicts: Vec<Conflict>) -> Report {
     conflicts.sort();
+    conflicts.dedup();
     let ok = !conflicts.iter().any(|c| c.severity == Severity::Error);
     let omitted = conflicts.len().saturating_sub(MAX_REPORTED);
     conflicts.truncate(MAX_REPORTED);
@@ -123,23 +200,126 @@ fn claim_conflicts(files: &BTreeSet<String>, view: &View) -> Vec<Conflict> {
     conflicts
 }
 
-/// Every file that differs from `base`: committed, staged, unstaged or new.
-/// Paths are relative to the repo root, as in claims.
-async fn changed_files(dir: &Path, base: Option<&str>) -> Result<BTreeSet<String>, CheckError> {
-    let top = git(dir, &["rev-parse", "--show-toplevel"]).await?;
-    let top = Path::new(top.trim_end());
-    let mut lists = vec![git(top, &["ls-files", "--others", "--exclude-standard", "-z"]).await?];
-    match merge_base(top, base).await? {
-        Some(from) => {
-            // Without rename detection, both the old and the new path count.
-            let diff = ["diff", "--name-only", "--no-renames", "-z", &from, "--"];
-            lists.push(git(top, &diff).await?);
+/// What differs from the base: committed, staged, unstaged or new. Paths are
+/// relative to the repo root, as in claims.
+struct Changes {
+    top: PathBuf,
+    /// `None` in a repo without commits.
+    from: Option<String>,
+    files: BTreeSet<String>,
+    /// The files git has no earlier version of to compare with.
+    new: BTreeSet<String>,
+}
+
+impl Changes {
+    async fn find(dir: &Path, base: Option<&str>) -> Result<Self, CheckError> {
+        let top = git(dir, &["rev-parse", "--show-toplevel"]).await?;
+        let top = PathBuf::from(top.trim_end());
+        let from = merge_base(&top, base).await?;
+        let untracked = ["ls-files", "--others", "--exclude-standard", "-z"];
+        let mut new = paths(&git(&top, &untracked).await?);
+        let mut files = new.clone();
+        match &from {
+            Some(from) => {
+                // Without rename detection, both the old and the new path count.
+                let diff = ["diff", "--name-only", "--no-renames", "-z", from, "--"];
+                files.extend(paths(&git(&top, &diff).await?));
+            }
+            // Nothing is committed yet, so every tracked file is new.
+            None => {
+                new.extend(paths(&git(&top, &["ls-files", "-z"]).await?));
+                files.clone_from(&new);
+            }
         }
-        // Nothing is committed yet, so every tracked file is new.
-        None => lists.push(git(top, &["ls-files", "-z"]).await?),
+        Ok(Self {
+            top,
+            from,
+            files,
+            new,
+        })
     }
-    let files = lists.iter().flat_map(|list| list.split('\0'));
-    Ok(files.filter(|f| !f.is_empty()).map(str::to_owned).collect())
+
+    /// Every added line of code, as file, line number and text.
+    async fn added_code(&self) -> Result<Vec<(String, usize, String)>, CheckError> {
+        let mut added = Vec::new();
+        for file in self.new.iter().filter(|f| routes::is_code(f)) {
+            let path = self.top.join(file);
+            // Not `metadata`, which would follow a link out of the repo.
+            let small = std::fs::symlink_metadata(&path)
+                .is_ok_and(|m| m.is_file() && m.len() <= MAX_SCANNED_BYTES);
+            if small && let Ok(bytes) = std::fs::read(&path) {
+                let text = String::from_utf8_lossy(&bytes);
+                added.extend(
+                    (1..)
+                        .zip(text.lines())
+                        .map(|(n, l)| (file.clone(), n, l.into())),
+                );
+            }
+        }
+        if let Some(from) = &self.from {
+            // Fixed options, so the user's git settings can't change the format.
+            let diff = [
+                "-c",
+                "core.quotepath=off",
+                "diff",
+                "--unified=0",
+                "--no-renames",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--src-prefix=a/",
+                "--dst-prefix=b/",
+                from,
+                "--",
+            ];
+            let diff = git(&self.top, &diff).await?;
+            added.extend(added_lines(&diff).filter(|(file, ..)| routes::is_code(file)));
+        }
+        Ok(added)
+    }
+}
+
+fn paths(list: &str) -> BTreeSet<String> {
+    let paths = list.split('\0').filter(|f| !f.is_empty());
+    paths.map(str::to_owned).collect()
+}
+
+/// The added lines in a diff without context lines.
+fn added_lines(diff: &str) -> impl Iterator<Item = (String, usize, String)> {
+    let mut file = String::new();
+    let mut next = 0;
+    // Lines the current hunk still has to give. Counting them tells an added
+    // line that looks like a header (`++ b/x`) from a real one.
+    let (mut removed, mut added) = (0, 0);
+    diff.lines().filter_map(move |line| {
+        if removed > 0 && line.starts_with('-') {
+            removed -= 1;
+        } else if added > 0
+            && let Some(text) = line.strip_prefix('+')
+        {
+            added -= 1;
+            next += 1;
+            return Some((file.clone(), next - 1, text.to_owned()));
+        } else if let Some(path) = line.strip_prefix("+++ ") {
+            // Git ends the name with a tab if it has spaces.
+            let path = path.trim_end_matches('\t').trim_matches('"');
+            file = path.strip_prefix("b/").unwrap_or(path).to_owned();
+        } else if let Some((old, new)) = hunk(line) {
+            (removed, next, added) = (old.1, new.0, new.1);
+        }
+        None
+    })
+}
+
+/// Reads `@@ -1,2 +3,4 @@` as `((1, 2), (3, 4))`.
+fn hunk(line: &str) -> Option<((usize, usize), (usize, usize))> {
+    let mut parts = line.strip_prefix("@@ ")?.split(' ');
+    let mut range = |sign| {
+        let text = parts.next()?.strip_prefix(sign)?;
+        let (start, count) = text.split_once(',').unwrap_or((text, "1"));
+        Some((start.parse().ok()?, count.parse().ok()?))
+    };
+    Some((range('-')?, range('+')?))
 }
 
 /// Where this work left `base`, or `None` in a repo without commits.
@@ -223,8 +403,8 @@ mod tests {
     }
 
     async fn changed(dir: &Path, base: Option<&str>) -> Vec<String> {
-        let files = changed_files(dir, base).await.unwrap();
-        files.into_iter().collect()
+        let changes = Changes::find(dir, base).await.unwrap();
+        changes.files.into_iter().collect()
     }
 
     #[tokio::test]
@@ -264,9 +444,40 @@ mod tests {
             ["edit.rs", "staged é.rs", "sub/untracked.rs"]
         );
         for bad in ["nope", "--output=x"] {
-            let error = changed_files(dir, Some(bad)).await.unwrap_err();
+            let error = Changes::find(dir, Some(bad)).await.err().unwrap();
             assert!(matches!(error, CheckError::UnknownBase(_)), "{error}");
         }
+    }
+
+    #[tokio::test]
+    async fn finds_only_added_lines_of_code() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        run(dir, &["init", "-q", "-b", "main"]).await;
+        std::fs::write(dir.join("my app.ts"), "one\ntwo\nthree\n").unwrap();
+        std::fs::write(dir.join("notes.md"), "").unwrap();
+        run(dir, &["add", "."]).await;
+        run(dir, &["commit", "-qm", "one"]).await;
+        // User settings that change how diffs look.
+        run(dir, &["config", "diff.noprefix", "true"]).await;
+        run(dir, &["config", "color.ui", "always"]).await;
+
+        let edited = "one\n2\n++ b/fake.ts\nthree\nfour";
+        std::fs::write(dir.join("my app.ts"), edited).unwrap();
+        std::fs::write(dir.join("notes.md"), "not code\n").unwrap();
+        std::fs::write(dir.join("é.py"), "new\n").unwrap();
+        let changes = Changes::find(dir, None).await.unwrap();
+        let added = changes.added_code().await.unwrap();
+        let line = |file: &str, n, text: &str| (file.to_owned(), n, text.to_owned());
+        assert_eq!(
+            added,
+            [
+                line("é.py", 1, "new"),
+                line("my app.ts", 2, "2"),
+                line("my app.ts", 3, "++ b/fake.ts"),
+                line("my app.ts", 5, "four"),
+            ]
+        );
     }
 
     #[test]

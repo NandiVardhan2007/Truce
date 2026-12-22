@@ -21,6 +21,7 @@ use truce_core::{
 use crate::{
     check,
     client::{ClientError, HubClient, View},
+    contract_file::{self, ContractFileError},
     project::Project,
 };
 
@@ -104,6 +105,14 @@ struct CheckInput {
     base: Option<String>,
 }
 
+#[derive(Deserialize, JsonSchema)]
+struct ContractGetInput {
+    /// Also update `truce.contract.yaml` to match. This overwrites endpoints and
+    /// schemas you changed there without agreement.
+    #[serde(default)]
+    write_file: bool,
+}
+
 /// Why a tool call failed, with extra fields for the result.
 struct Failure(Value);
 
@@ -119,6 +128,12 @@ impl From<ClientError> for Failure {
 
 impl From<check::CheckError> for Failure {
     fn from(error: check::CheckError) -> Self {
+        Self(json!({ "error": error.to_string() }))
+    }
+}
+
+impl From<ContractFileError> for Failure {
+    fn from(error: ContractFileError) -> Self {
         Self(json!({ "error": error.to_string() }))
     }
 }
@@ -204,12 +219,12 @@ impl TruceServer {
     }
 
     #[tool(description = "Get the agreed API contract, an OpenAPI 3 document, and its version.")]
-    async fn truce_contract_get(&self) -> CallToolResult {
-        let result = self.client.view().await.map(|view| {
-            let contract = view.state.contract;
-            json!({ "version": contract.version, "contract": contract.doc })
-        });
-        self.finish(result.map_err(Failure::from))
+    async fn truce_contract_get(
+        &self,
+        Parameters(input): Parameters<ContractGetInput>,
+    ) -> CallToolResult {
+        let result = self.contract(input.write_file).await;
+        self.finish(result)
     }
 
     #[tool(
@@ -298,6 +313,14 @@ impl TruceServer {
             self.client.run(Command::ReadInbox { up_to }).await?;
         }
         Ok(json!({ "messages": messages }))
+    }
+
+    async fn contract(&self, write_file: bool) -> Outcomes {
+        let contract = self.client.view().await?.state.contract;
+        if write_file {
+            contract_file::write(&self.root, &contract.doc)?;
+        }
+        Ok(json!({ "version": contract.version, "contract": contract.doc }))
     }
 
     async fn propose(&self, input: ProposeInput) -> Outcomes {

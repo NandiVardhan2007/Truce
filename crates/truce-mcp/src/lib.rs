@@ -3,7 +3,9 @@
 
 pub mod check;
 pub mod client;
+pub mod contract_file;
 pub mod project;
+mod routes;
 pub mod server;
 
 use rmcp::{ServiceExt, transport::stdio};

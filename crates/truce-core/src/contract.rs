@@ -237,7 +237,8 @@ fn get<'a>(doc: &'a Value, target: &Target) -> Option<&'a Value> {
     }
 }
 
-fn targets(doc: &Value) -> impl Iterator<Item = Target> {
+/// Every operation and schema in a validated document.
+pub fn targets(doc: &Value) -> impl Iterator<Item = Target> {
     let entries = |v: &Value| v.as_object().cloned().unwrap_or_default().into_iter();
     let operations = entries(&doc["paths"]).flat_map(move |(path, item)| {
         entries(&item).map(move |(method, _)| Target::Operation {

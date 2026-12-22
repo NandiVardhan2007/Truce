@@ -310,6 +310,59 @@ async fn check_compares_the_repo_with_claims() {
 }
 
 #[tokio::test]
+async fn check_compares_the_repo_with_the_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_hub, front, back) = team(dir.path()).await;
+    let git = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir.path())
+        .status();
+    assert!(git.unwrap().success());
+    std::fs::write(dir.path().join(".gitignore"), "hub.db*\n.gitignore\n").unwrap();
+    let code = "app.post(\"/login\", login)\napp.post(\"/signin\", login)\n";
+    std::fs::write(dir.path().join("api.js"), code).unwrap();
+    back.ok("truce_claim", json!({ "patterns": ["api.js"] }))
+        .await;
+    let kinds = async || {
+        let report = back.ok("truce_check", json!({})).await;
+        let conflicts = report["conflicts"].as_array().unwrap().clone();
+        let kinds = conflicts
+            .iter()
+            .map(|c| c["kind"].as_str().unwrap().to_owned());
+        (report["ok"].as_bool().unwrap(), kinds.collect::<Vec<_>>())
+    };
+    let route = "route_not_in_contract";
+    assert_eq!(kinds().await, (true, vec![route.into(), route.into()]));
+
+    let change = json!({ "target": "POST /login", "value": login("userId") });
+    let input = json!({ "summary": "login", "changes": [change] });
+    let opened = front.ok("truce_contract_propose", input).await;
+    back.until(|s| s["proposals_awaiting_you"] == 1).await;
+    let accept = json!({ "proposal_id": opened["proposal_id"], "decision": "accept" });
+    back.ok("truce_contract_respond", accept).await;
+    assert_eq!(
+        kinds().await,
+        (true, vec!["contract_missing".into(), route.into()])
+    );
+
+    back.ok("truce_contract_get", json!({ "write_file": true }))
+        .await;
+    assert_eq!(kinds().await, (true, vec![route.into()]));
+    let file = dir.path().join("truce.contract.yaml");
+    let agreed = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, agreed.replace("userId", "user_id")).unwrap();
+    assert_eq!(
+        kinds().await,
+        (false, vec!["contract_differs".into(), route.into()])
+    );
+    std::fs::write(&file, "paths: [").unwrap();
+    assert_eq!(
+        kinds().await,
+        (false, vec!["contract_invalid".into(), route.into()])
+    );
+}
+
+#[tokio::test]
 async fn connection_problems_are_explained() {
     let dir = tempfile::tempdir().unwrap();
     let (hub, ..) = team(dir.path()).await;
