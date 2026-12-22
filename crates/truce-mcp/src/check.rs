@@ -367,7 +367,8 @@ async fn commit(top: &Path, name: &str) -> Option<String> {
     Some(id.trim_end().to_owned())
 }
 
-async fn git(dir: &Path, args: &[&str]) -> Result<String, CheckError> {
+/// Runs git in `dir` and returns what it prints.
+pub async fn git(dir: &Path, args: &[&str]) -> Result<String, CheckError> {
     let output = Command::new("git")
         .arg("-C")
         .arg(dir)

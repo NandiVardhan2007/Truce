@@ -16,7 +16,6 @@ const MAX_NAME_CHARS: usize = 32;
 const MAX_LINE_CHARS: usize = 500;
 const MAX_MESSAGE_BYTES: usize = 16 * 1024;
 const MAX_PATTERNS_PER_MEMBER: usize = 200;
-const MAX_CHANGES: usize = 100;
 const MAX_OPEN_PROPOSALS: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -310,9 +309,6 @@ impl RoomState {
         affected: Option<Vec<String>>,
     ) -> Result<Vec<EventKind>, RoomError> {
         let summary = line(summary, "summary")?;
-        if changes.len() > MAX_CHANGES {
-            return invalid(format!("a proposal can have at most {MAX_CHANGES} changes"));
-        }
         if self.proposals.len() >= MAX_OPEN_PROPOSALS {
             return invalid("too many open proposals; answer or withdraw some first");
         }

@@ -77,8 +77,11 @@ pub fn validate(doc: &Value) -> Result<(), RoomError> {
 
     let mut shapes = HashSet::new();
     for (path, item) in object(&doc["paths"], "`paths`")? {
-        if !path.starts_with('/') {
-            return invalid(format!("path `{path}` must start with `/`"));
+        // Paths are printed in terminals, so no escape codes.
+        if !path.starts_with('/') || path.chars().any(char::is_control) {
+            return invalid(format!(
+                "path {path:?} must start with `/` and be plain text"
+            ));
         }
         // `/users/{id}` and `/users/{userId}` are the same route.
         let shape: Vec<&str> = path
@@ -329,6 +332,10 @@ mod tests {
             (
                 with(&[operation("get", "todos", Some(login("x")))]),
                 "start with",
+            ),
+            (
+                with(&[operation("get", "/x\u{1b}[2J", Some(login("x")))]),
+                "plain text",
             ),
             (
                 with(&[operation("get", "/x", Some(json!({})))]),

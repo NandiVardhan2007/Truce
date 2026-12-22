@@ -1,7 +1,10 @@
 //! A project's Truce files: `truce.toml`, which is shared through git, and
 //! `.truce/credentials.toml`, which never leaves this machine.
 
-use std::path::{Path, PathBuf};
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use thiserror::Error;
@@ -20,6 +23,8 @@ pub struct Config {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Credentials {
     pub member_token: Secret,
+    /// Only for the member who created the room, to let others in later.
+    pub join_token: Option<Secret>,
 }
 
 #[derive(Debug, Clone)]
@@ -33,15 +38,17 @@ pub struct Project {
 pub enum ProjectError {
     #[error("no {CONFIG_FILE} in {0} or the folders above it; run `truce init` or `truce join`")]
     NotFound(PathBuf),
-    #[error("can't read {path}: {source}")]
-    Read {
+    #[error("{path}: {source}")]
+    Io {
         path: PathBuf,
         source: std::io::Error,
     },
     // The parser's message is left out because it quotes the file, which may
     // hold a token.
-    #[error("{0} isn't valid; run `truce join` again")]
+    #[error("{0} isn't valid")]
     Invalid(PathBuf),
+    #[error("can't encode {CONFIG_FILE}: {0}")]
+    Encode(#[from] toml::ser::Error),
 }
 
 impl Project {
@@ -57,11 +64,41 @@ impl Project {
             credentials: read(root.join(CREDENTIALS_FILE))?,
         })
     }
+
+    /// Writes both files. The token goes first: it is the part that can't be
+    /// recovered.
+    pub fn save(&self) -> Result<(), ProjectError> {
+        let private = self.root.join(".truce");
+        std::fs::create_dir_all(&private).map_err(io(&private))?;
+        // Keeps the folder out of git without touching the user's .gitignore.
+        let ignore = private.join(".gitignore");
+        std::fs::write(&ignore, "*\n").map_err(io(&ignore))?;
+
+        let path = self.root.join(CREDENTIALS_FILE);
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let text = toml::to_string(&self.credentials)?;
+        options
+            .open(&path)
+            .and_then(|mut file| file.write_all(text.as_bytes()))
+            .map_err(io(&path))?;
+
+        let path = self.root.join(CONFIG_FILE);
+        std::fs::write(&path, toml::to_string(&self.config)?).map_err(io(&path))
+    }
 }
 
-fn read<T: DeserializeOwned>(path: PathBuf) -> Result<T, ProjectError> {
+fn io(path: &Path) -> impl FnOnce(std::io::Error) -> ProjectError {
+    let path = path.to_owned();
+    |source| ProjectError::Io { path, source }
+}
+
+/// Reads one of the two files.
+pub fn read<T: DeserializeOwned>(path: PathBuf) -> Result<T, ProjectError> {
     match std::fs::read_to_string(&path) {
         Ok(text) => toml::from_str(&text).map_err(|_| ProjectError::Invalid(path)),
-        Err(source) => Err(ProjectError::Read { path, source }),
+        Err(source) => Err(ProjectError::Io { path, source }),
     }
 }

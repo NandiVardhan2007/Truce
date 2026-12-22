@@ -50,7 +50,10 @@ impl Ai {
                 hub: hub.url(),
                 room: room.into(),
             },
-            credentials: Credentials { member_token },
+            credentials: Credentials {
+                member_token,
+                join_token: None,
+            },
         });
         let (ours, theirs) = tokio::io::duplex(64 * 1024);
         tokio::spawn(async move { server.serve(theirs).await.unwrap().waiting().await });
