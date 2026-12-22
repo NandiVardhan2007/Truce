@@ -199,7 +199,7 @@ async fn a_team_can_set_up_and_check_its_work() {
     git(dir.path(), &["clone", "-q", "my app", "clone"]).await;
     assert!(!back.join(".truce").exists(), "tokens stay out of git");
     let wrong = ["join", room, "--token", "wrong", "--as", "backend"];
-    assert!(fails(&back, &wrong).await.contains("unauthorized"));
+    assert!(fails(&back, &wrong).await.contains("token is wrong"));
     let taken = ["join", room, "--token", token, "--as", "frontend"];
     assert!(fails(&back, &taken).await.contains("already taken"));
     // The hub's address comes from the committed truce.toml.
@@ -228,4 +228,30 @@ async fn a_team_can_set_up_and_check_its_work() {
     assert!(checked.contains("error: web/app.ts: "), "{checked}");
     assert!(checked.contains("frontend claimed it"), "{checked}");
     ai.cancel().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_hub_with_a_create_key_explains_what_is_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let address = free_address();
+    let key = "a-long-enough-key";
+    let mut hub = truce();
+    hub.args(["hub", "--listen", &address, "--database"])
+        .arg(dir.path().join("hub.db"))
+        .env("TRUCE_CREATE_KEY", key)
+        .stderr(Stdio::null());
+    let _hub = hub.spawn().unwrap();
+    for _ in 0..100 {
+        if tokio::net::TcpStream::connect(&address).await.is_ok() {
+            break;
+        }
+        sleep(Duration::from_millis(50)).await;
+    }
+    let init = ["init", "--hub", &address, "--as", "frontend"];
+    let error = fails(dir.path(), &init).await;
+    assert!(error.contains("TRUCE_CREATE_KEY"), "{error}");
+    let mut with_key = truce();
+    with_key.env("TRUCE_CREATE_KEY", key);
+    let (ok, text) = run(with_key, dir.path(), &init).await;
+    assert!(ok, "{text}");
 }

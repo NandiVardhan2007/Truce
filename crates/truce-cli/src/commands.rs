@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
-use truce_core::{Command, Hello, Secret, contract};
+use truce_core::{Command, Hello, RoomError, Secret, contract};
 use truce_mcp::{
     check::{self, Severity},
     client::{ClientError, HubClient, View, Welcome, connect},
@@ -219,6 +219,12 @@ async fn enter(hub: &str, hello: &Hello) -> anyhow::Result<Welcome> {
         Ok((_, welcome)) => Ok(welcome),
         Err(error @ ClientError::Offline(_)) => {
             Err(error).context(format!("is `truce hub` running at {hub}?"))
+        }
+        Err(error @ ClientError::Refused(RoomError::Unauthorized)) => {
+            Err(error).context(match hello {
+                Hello::CreateRoom { .. } => "creating a room here needs the hub's TRUCE_CREATE_KEY",
+                _ => "the room or its token is wrong",
+            })
         }
         Err(error) => Err(error.into()),
     }
