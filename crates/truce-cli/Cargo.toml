@@ -17,6 +17,13 @@ tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "net", "s
 tracing-subscriber = "0.3.24"
 truce-core = { version = "0.1.0", path = "../truce-core" }
 truce-hub = { version = "0.1.0", path = "../truce-hub" }
+truce-mcp = { version = "0.1.0", path = "../truce-mcp" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+rmcp = { version = "3.17.0", default-features = false, features = ["client", "transport-child-process"] }
+serde_json.workspace = true
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["process", "time"] }
