@@ -36,4 +36,4 @@ Two bold bracket shapes of the same size that meet and lock together: two sides,
 | `logo-mono.png` | 1024×1024 | The logo in Ink only |
 | `favicon.png` | 512×512 | Icons, down to 16 px |
 | `banner.png` | 1280×640 | README header and GitHub social preview |
-| `hero.png` | | Several laptops with different AI tools, connected to one Truce room |
+| `hero.png` | 1672×941 | Several laptops with different AI tools, connected to one Truce room |
