@@ -53,6 +53,7 @@ impl Ai {
             credentials: Credentials {
                 member_token,
                 join_token: None,
+                local_hub: None,
             },
         });
         let (ours, theirs) = tokio::io::duplex(64 * 1024);

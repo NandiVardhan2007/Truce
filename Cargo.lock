@@ -6395,6 +6395,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "truce-cli",
  "truce-core",
  "truce-hub",
  "truce-mcp",

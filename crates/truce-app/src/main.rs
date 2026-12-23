@@ -1,48 +1,34 @@
-//! Shows a Truce room in a window, and lets a person vote and send messages.
+//! Opens or joins a Truce room in a window, and lets a person take part in it.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod input;
 mod room;
+mod start;
+mod ui;
 
-use std::{path::PathBuf, sync::Arc};
+use std::path::PathBuf;
 
 use gpui::{
-    App, Bounds, Context, KeyBinding, Render, SharedString, TitlebarOptions, Window, WindowBounds,
-    WindowOptions, actions, div, prelude::*, px, rgb, size,
+    App, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, actions, prelude::*, px,
+    size,
 };
-use truce_mcp::{client::HubClient, project::Project};
+use truce_mcp::project::{Project, ProjectError};
 
-use crate::room::{INK, PAPER, RoomWindow};
+use crate::start::Start;
 
 actions!(truce, [FocusNext, FocusPrevious]);
 
-/// Shown instead of the room when the project can't be loaded.
-struct Problem(SharedString);
-
-impl Render for Problem {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .p_8()
-            .flex()
-            .flex_col()
-            .justify_center()
-            .gap_2()
-            .bg(rgb(INK))
-            .text_color(rgb(PAPER))
-            .child(div().text_xl().child("Truce can't open a room here"))
-            .child(self.0.clone())
-            .child("Start truce-app in your project folder, or run: truce-app <folder>")
-    }
-}
-
 fn main() -> anyhow::Result<()> {
-    let dir = match std::env::args_os().nth(1) {
-        Some(dir) => std::path::absolute(PathBuf::from(dir))?,
+    let argument = std::env::args_os().nth(1).map(PathBuf::from);
+    let named = argument.is_some();
+    let dir = match argument {
+        Some(dir) => std::path::absolute(dir)?,
         None => std::env::current_dir()?,
     };
     let project = Project::find(&dir);
+    // Started from a menu, the current folder is an arbitrary one.
+    let folder = (named || dir.join(".git").exists() || project.is_ok()).then_some(dir);
     // GPUI has its own executor, but the hub connection needs Tokio's.
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)
@@ -58,36 +44,30 @@ fn main() -> anyhow::Result<()> {
         ]);
         cx.on_window_closed(|cx, _| cx.quit()).detach();
 
-        let bounds = Bounds::centered(None, size(px(1180.), px(760.)), cx);
+        let bounds = Bounds::centered(None, size(px(1240.), px(800.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(860.), px(480.))),
+            window_min_size: Some(size(px(980.), px(560.))),
             titlebar: Some(TitlebarOptions {
                 title: Some("Truce".into()),
                 ..Default::default()
             }),
             ..Default::default()
         };
-        match project {
-            Ok(Project {
-                config,
-                credentials,
-                ..
-            }) => {
-                let _guard = tokio.enter();
-                let client = HubClient::start(config.hub, config.room, credentials.member_token);
-                let tokio = tokio.clone();
-                cx.open_window(options, move |_, cx| {
-                    cx.new(|cx| RoomWindow::new(Arc::new(client), tokio, cx))
-                })
-                .detach_and_log_err(cx);
-            }
-            Err(error) => cx
-                .open_window(options, move |_, cx| {
-                    cx.new(|_| Problem(error.to_string().into()))
-                })
-                .detach_and_log_err(cx),
-        }
+        let error = match &project {
+            Err(ProjectError::NotFound(_)) | Ok(_) => None,
+            Err(error) => Some(error.to_string()),
+        };
+        cx.open_window(options, move |_, cx| {
+            cx.new(|cx| {
+                let mut start = Start::new(folder, error, tokio, cx);
+                if let Ok(project) = project {
+                    start.show_room(project, cx);
+                }
+                start
+            })
+        })
+        .detach_and_log_err(cx);
         cx.activate(true);
     });
     Ok(())

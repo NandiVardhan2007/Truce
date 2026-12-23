@@ -367,9 +367,18 @@ async fn commit(top: &Path, name: &str) -> Option<String> {
     Some(id.trim_end().to_owned())
 }
 
+/// A program that doesn't open a console window when the desktop app runs it.
+pub fn background(program: &str) -> Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    command
+}
+
 /// Runs git in `dir` and returns what it prints.
 pub async fn git(dir: &Path, args: &[&str]) -> Result<String, CheckError> {
-    let output = Command::new("git")
+    let output = background("git")
         .arg("-C")
         .arg(dir)
         .args(args)

@@ -37,6 +37,38 @@ pub enum Tool {
 }
 
 impl Tool {
+    pub const ALL: [Self; 4] = [Self::Claude, Self::Codex, Self::Antigravity, Self::Cursor];
+
+    /// The name people know it by.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude Code",
+            Self::Codex => "Codex",
+            Self::Antigravity => "Antigravity",
+            Self::Cursor => "Cursor",
+        }
+    }
+
+    /// The folder in the home folder where it keeps its own settings.
+    fn home_folder(self) -> &'static str {
+        match self {
+            Self::Claude => ".claude",
+            Self::Codex => ".codex",
+            Self::Antigravity => ".gemini/antigravity",
+            Self::Cursor => ".cursor",
+        }
+    }
+
+    /// What to do after connecting it.
+    pub fn next_step(self) -> &'static str {
+        match self {
+            Self::Claude => "Restart Claude Code here and approve the `truce` server when it asks.",
+            Self::Codex => "Restart Codex here. It reads this file only in projects you trust.",
+            Self::Antigravity => "Restart Antigravity, or refresh its MCP servers.",
+            Self::Cursor => "Restart Cursor, then check that `truce` is on in its MCP settings.",
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Claude => "claude",
@@ -87,54 +119,91 @@ fn mcp_in(dir: &str) -> Vec<String> {
     vec!["mcp".into(), "--dir".into(), dir.into()]
 }
 
-/// Sets up `tool` for the project in `root`, or only prints what it would write.
-pub fn run(tool: Tool, root: &Path, print: bool) -> anyhow::Result<()> {
-    let (arguments, local) = tool.arguments(root)?;
+/// The AI tools this person has used on this computer.
+pub fn detected() -> Vec<Tool> {
+    std::env::home_dir().map_or_else(Vec::new, |home| detected_in(&home))
+}
+
+fn detected_in(home: &Path) -> Vec<Tool> {
+    let used = |tool: &Tool| home.join(tool.home_folder()).is_dir();
+    Tool::ALL.into_iter().filter(used).collect()
+}
+
+/// Whether `tool` is set up for the project in `root`, and up to date.
+pub fn is_connected(tool: Tool, root: &Path) -> bool {
+    files(tool, root).is_ok_and(|files| {
+        let same = |(path, text): &(PathBuf, String)| {
+            fs::read_to_string(path).is_ok_and(|now| now == *text)
+        };
+        files.iter().all(same)
+    })
+}
+
+/// Sets up `tool` for the project in `root` and returns the files it wrote.
+pub fn connect(tool: Tool, root: &Path) -> anyhow::Result<Vec<String>> {
+    let write = |(path, text): (PathBuf, String)| {
+        let name = path.strip_prefix(root).unwrap_or(&path).display();
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        fs::write(&path, text).with_context(|| format!("can't write {name}"))?;
+        Ok(name.to_string())
+    };
+    files(tool, root)?.into_iter().map(write).collect()
+}
+
+/// The files that `tool` needs, with their new text.
+fn files(tool: Tool, root: &Path) -> anyhow::Result<[(PathBuf, String); 2]> {
+    let (arguments, _) = tool.arguments(root)?;
     // Work out both files before writing either.
-    let files = [
+    Ok([
         edit(root, tool.config_file(), |old| match tool {
             Tool::Codex => with_toml_server(old, &arguments),
             _ => with_json_server(old, tool, &arguments),
         })?,
         edit(root, tool.instructions_file(root), with_instructions)?,
-    ];
-    for (path, text) in files {
-        let name = path.strip_prefix(root).unwrap_or(&path).display();
+    ])
+}
+
+/// Sets up `tool`, or every tool found on this computer, for the project in
+/// `root`. Or only prints what it would write.
+pub fn run(tool: Option<Tool>, root: &Path, print: bool) -> anyhow::Result<()> {
+    let tools = tool.map_or_else(detected, |tool| vec![tool]);
+    if tools.is_empty() {
+        println!("Next: truce setup <claude|codex|antigravity|cursor>");
+        return Ok(());
+    }
+    for tool in tools {
         if print {
-            println!("# {name}\n{text}");
+            for (path, text) in files(tool, root)? {
+                let name = path.strip_prefix(root).unwrap_or(&path).display();
+                println!("# {name}\n{text}");
+            }
             continue;
         }
-        if let Some(folder) = path.parent() {
-            fs::create_dir_all(folder)?;
+        println!("\n{}", tool.title());
+        for name in connect(tool, root)? {
+            println!("Wrote {name}");
         }
-        fs::write(&path, text).with_context(|| format!("can't write {name}"))?;
-        println!("Wrote {name}");
+        if tool.arguments(root)?.1 {
+            println!(
+                "{} names a folder on this computer, so don't commit it.",
+                tool.config_file()
+            );
+        }
+        println!("{}", tool.next_step());
     }
     if print {
         return Ok(());
     }
-    if local {
-        println!(
-            "{} names a folder on this computer, so don't commit it.",
-            tool.config_file()
-        );
-    }
-    println!(
-        "{}",
-        match tool {
-            Tool::Claude => "Restart Claude Code here and approve the `truce` server when it asks.",
-            Tool::Codex => "Restart Codex here. It reads this file only in projects you trust.",
-            Tool::Antigravity => "Restart Antigravity, or refresh its MCP servers.",
-            Tool::Cursor => "Restart Cursor, then check that `truce` is on in its MCP settings.",
-        }
-    );
     if !on_path() {
         println!("Warning: `truce` isn't on your PATH, so the tool won't be able to start it.");
     }
     Ok(())
 }
 
-fn on_path() -> bool {
+/// Whether AI tools can start `truce`.
+pub fn on_path() -> bool {
     let program = format!("truce{}", std::env::consts::EXE_SUFFIX);
     std::env::var_os("PATH")
         .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(&program).is_file()))
@@ -214,15 +283,14 @@ fn with_instructions(old: &str) -> anyhow::Result<String> {
 mod tests {
     use super::*;
 
-    const TOOLS: [Tool; 4] = [Tool::Claude, Tool::Codex, Tool::Antigravity, Tool::Cursor];
-
     #[test]
     fn each_tool_gets_its_config_and_running_again_changes_nothing() {
-        for tool in TOOLS {
+        for tool in Tool::ALL {
             let dir = tempfile::tempdir().unwrap();
-            run(tool, dir.path(), true).unwrap();
+            run(Some(tool), dir.path(), true).unwrap();
             assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0, "only printed");
-            run(tool, dir.path(), false).unwrap();
+            assert!(!is_connected(tool, dir.path()));
+            run(Some(tool), dir.path(), false).unwrap();
             let read = |file: &str| fs::read_to_string(dir.path().join(file)).unwrap();
             let config = read(tool.config_file());
             let instructions = read(tool.instructions_file(dir.path()));
@@ -247,10 +315,20 @@ mod tests {
             };
             assert_eq!(server["args"], expected);
 
-            run(tool, dir.path(), false).unwrap();
+            assert!(is_connected(tool, dir.path()));
+            run(Some(tool), dir.path(), false).unwrap();
             assert_eq!(read(tool.config_file()), config);
             assert_eq!(read(tool.instructions_file(dir.path())), instructions);
         }
+    }
+
+    #[test]
+    fn finds_the_tools_that_were_used_here() {
+        let home = tempfile::tempdir().unwrap();
+        assert_eq!(detected_in(home.path()), []);
+        fs::create_dir_all(home.path().join(".gemini/antigravity")).unwrap();
+        fs::create_dir(home.path().join(".codex")).unwrap();
+        assert_eq!(detected_in(home.path()), [Tool::Codex, Tool::Antigravity]);
     }
 
     #[test]
@@ -283,7 +361,10 @@ mod tests {
         ] {
             let dir = tempfile::tempdir().unwrap();
             fs::write(dir.path().join(file), text).unwrap();
-            assert!(run(Tool::Claude, dir.path(), false).is_err(), "{text}");
+            assert!(
+                run(Some(Tool::Claude), dir.path(), false).is_err(),
+                "{text}"
+            );
             assert_eq!(fs::read_to_string(dir.path().join(file)).unwrap(), text);
             assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
         }

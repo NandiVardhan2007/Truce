@@ -15,7 +15,7 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::room::{INK, MUTED, PAPER, TEAL};
+use crate::ui::{EDGE, INK, MUTED, PAPER, TEAL};
 
 actions!(
     text_input,
@@ -614,9 +614,10 @@ impl Render for TextInput {
             .w_full()
             .px_3()
             .py_2()
-            .rounded_md()
+            .rounded_lg()
             .border_1()
-            .border_color(rgb(MUTED))
+            .border_color(rgb(EDGE))
+            .hover(|style| style.border_color(rgb(MUTED)))
             .focus(|style| style.border_color(rgb(TEAL)))
             .bg(rgb(INK))
             .text_color(rgb(PAPER))

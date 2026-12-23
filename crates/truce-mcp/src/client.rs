@@ -15,6 +15,8 @@ use truce_core::{
     Command, Event, Hello, MemberId, Request, RoomError, RoomState, Secret, ServerFrame,
 };
 
+use crate::project::Project;
+
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a tool call waits for a connection that is still being made.
 const READY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -131,6 +133,15 @@ impl HubClient {
         let hello = Hello::Resume { room, member_token };
         tokio::spawn(stay_connected(url, hello, link_tx, jobs_rx));
         Self { link, jobs }
+    }
+
+    /// Must be called inside a Tokio runtime.
+    pub fn for_project(project: &Project) -> Self {
+        Self::start(
+            project.hub().to_owned(),
+            project.config.room.clone(),
+            project.credentials.member_token.clone(),
+        )
     }
 
     /// The room right now, after waiting briefly if a connection is being made.

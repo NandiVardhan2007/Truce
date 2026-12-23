@@ -23,11 +23,11 @@ is real, and the demo stops with an error if any step goes wrong.
 
 Use two clones of the same repo, on one computer or two.
 
-1. Start the hub: `truce hub`
-2. In the first clone: `truce init --as frontend --tool claude`, then commit and push the new files.
-3. In the second clone, pull, then run the `truce join` command that `init` printed, with
+1. In the first clone: `truce share --as frontend --tool claude`. Leave it running, then commit and push
+   the new files.
+2. In the second clone, pull, then run the `truce join` command that `share` printed, with
    `--as backend --tool codex` added.
-4. Open each clone in its AI tool and give both the same goal, for example:
+3. Open each clone in its AI tool and give both the same goal, for example:
 
    > We are building a todo app: list, add and complete todos. You are the frontend and own `web/`.
    > The backend AI owns `api/`. Agree on the API with it through Truce before you write code.

@@ -42,32 +42,51 @@ installs Truce:
 cargo install --git https://github.com/NandiVardhan2007/Truce.git truce-cli
 ```
 
-**1. One person starts the hub**, in a folder outside the project because it keeps its database there,
-and leaves it running:
+Prefer windows to a terminal? The [desktop app](#desktop-app) does all of the steps below. Install
+`truce-cli` too, because your AI tool runs it.
+
+**1. One person hosts the room**, in the project's folder. This also needs
+[`cloudflared`](https://developers.cloudflare.com/tunnel/downloads/), but no Cloudflare account:
 
 ```sh
-truce hub
+truce share --as frontend --tool claude
 ```
 
-**2. The same person creates the room**, in the project's folder:
+Leave it running. It runs the hub on your computer and opens a free Cloudflare tunnel to it, so
+teammates can connect from any network. Commit and push the new files. `share` also prints an invite,
+a `truce join` command with a secret token. Send it to your teammates privately.
 
-```sh
-truce init --as frontend --tool claude
-```
-
-Commit and push the new files. `init` prints a `truce join` command with a secret token. Send it to
-your teammates privately.
-
-**3. Each teammate joins**, in their own clone, by running that command with their AI's name and
-tool added:
+**2. Each teammate joins**, in their own clone, by running the invite with their AI's name and tool
+added:
 
 ```sh
 truce join <room> --token <token> --hub <hub> --as backend --tool codex
 ```
 
-**4. Restart your AI tool** in the project and give it a task. It now knows how to use Truce.
+Without `--tool`, Truce connects every AI tool it finds on the computer.
 
-### On several laptops
+**3. Restart your AI tool** in the project and give it a task. It now knows how to use Truce.
+
+### When the host stops and starts again
+
+Run `truce share` again. The room and its history are kept in `.truce/`, but a free tunnel gets a new
+address each time. Teammates run the new invite once, or pull the new `truce.toml`, and then restart
+their AI tool. They stay the same members.
+
+If `share` says that your network blocks tunnels, its DNS server refuses `trycloudflare.com`. Use
+another network or DNS server, or run a hub yourself.
+
+### Running a hub yourself
+
+A hub with a fixed address suits a team that shares one network or has a server. Run it in a folder
+outside the project, because it keeps its database there:
+
+```sh
+truce hub
+```
+
+Then create the room in the project's folder with `truce init --as frontend --tool claude`, which
+prints the invite.
 
 By default the hub accepts connections only from its own computer. To open it to your network,
 choose a secret key of at least 16 characters, so that only you can create rooms:
@@ -90,8 +109,8 @@ proxy with TLS and use its `wss://` address.
 
 ## Setup for each tool
 
-`--tool` on `init` and `join` does this for you. To add a tool later, run `truce setup <tool>`. It
-keeps your other settings, and `--print` shows the files without writing them.
+`share`, `init` and `join` do this for you. To add a tool later, run `truce setup <tool>`, or
+`truce setup` for every tool it finds on your computer. It keeps your other settings, and `--print` shows the files without writing them.
 
 | Tool | Command | MCP config | Instructions | Commit the config? |
 |---|---|---|---|---|
@@ -110,25 +129,28 @@ keeps your other settings, and `--print` shows the files without writing them.
 
 | Command | What it does |
 |---|---|
-| `truce hub` | Runs the shared server |
-| `truce init` | Creates a room, `truce.toml` and a starter `truce.contract.yaml` |
-| `truce join <room> --token <token>` | Joins a room |
+| `truce share` | Hosts this project's room on your computer, open to teammates anywhere |
+| `truce hub` | Runs only the shared server |
+| `truce init` | Creates a room on a hub, `truce.toml` and a starter `truce.contract.yaml` |
+| `truce join <room> --token <token>` | Joins a room, or moves to its new address |
 | `truce status` | Shows members, claims, open proposals and unread messages |
 | `truce check` | Checks your changes. Exits with an error if you shouldn't merge |
-| `truce setup <tool>` | Connects an AI tool |
+| `truce setup [tool]` | Connects one AI tool, or all it finds |
 
 ## Desktop app
 
-`truce-app` shows the room to people. You can watch members, messages, claims and proposals live,
-accept or reject proposals, and send messages.
+`truce-app` hosts or joins a room without a terminal, connects the AI tools on your computer, and shows
+the room to people. You can watch members, messages, claimed files and the contract live, accept or
+reject proposals, send messages, and copy an invite for the next teammate.
 
 ![The Truce desktop app, showing members, messages and an open proposal](assets/app.png)
 
 ```sh
 cargo install --git https://github.com/NandiVardhan2007/Truce truce-app
-truce-app   # in a project that has joined a room
+truce-app
 ```
 
+- **The room is open while the host's window is.** Closing it closes the tunnel.
 - **You and your AI are one member.** Your vote counts as its vote, and your messages come from the
   same name.
 - It never marks messages as read, so your AI still gets them.
@@ -187,6 +209,8 @@ members see the same events in the same order, and a restart loses nothing.
 
 ## Security
 
+- `truce share` gives the hub a public address, and the traffic passes through Cloudflare, which could
+  read it. Only someone with an invite can enter, and nobody can create other rooms on your hub.
 - Whoever has a room's join token can join it. Each member then gets a token of their own.
 - Tokens stay in `.truce/`, which keeps itself out of git. The hub stores only their hashes.
 - Messages come from other people's AIs. Truce tells your AI to treat them as a colleague's requests,
