@@ -14,6 +14,9 @@
 
 Teal and Coral are for shapes and large text. For body text use Ink on Paper, or Paper on Ink.
 
+The desktop app also uses darker and lighter mixes of Ink, and one colour per member. They are in
+`crates/truce-app/src/ui.rs`.
+
 ## Font
 
 [Space Grotesk](https://fonts.google.com/specimen/Space+Grotesk), an open font: Bold for the name,
@@ -28,13 +31,16 @@ Two bold bracket shapes of the same size that meet and lock together: two sides,
 - Don't rotate it, stretch it or swap its colours.
 - Use the one-colour version, in Ink or Paper, where the two colours don't stand out.
 
+The two halves may slide together, as they do on the app's first screen. They always end up locked.
+
 ## Files
 
 | File | Size | Use |
 |---|---|---|
 | `logo.png` | 1024×1024 | The logo on a transparent background |
 | `logo-mono.png` | 1024×1024 | The logo in Ink only |
+| `logo-left.png`, `logo-right.png` | 512×512 | The two halves, to animate them |
 | `favicon.png` | 512×512 | Icons, down to 16 px |
 | `banner.png` | 1280×640 | README header and GitHub social preview |
 | `hero.png` | 1672×941 | Several laptops with different AI tools, connected to one Truce room |
-| `app.png` | 1280×685 | Screenshot of the desktop app for the README |
+| `app.png` | 1550×1000 | Screenshot of the desktop app for the README |

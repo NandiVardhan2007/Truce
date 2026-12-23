@@ -19,6 +19,7 @@ gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11"] }
 serde_json.workspace = true
 tokio = { version = "1.55.0", features = ["rt-multi-thread"] }
+truce-cli = { version = "0.1.0", path = "../truce-cli" }
 truce-core = { version = "0.1.0", path = "../truce-core" }
 truce-mcp = { version = "0.1.0", path = "../truce-mcp" }
 unicode-segmentation = "1.12.0"

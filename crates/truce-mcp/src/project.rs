@@ -25,6 +25,9 @@ pub struct Credentials {
     pub member_token: Secret,
     /// Only for the member who created the room, to let others in later.
     pub join_token: Option<Secret>,
+    /// Only on the computer that runs the hub: its local address, which works
+    /// even when the shared one doesn't.
+    pub local_hub: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -65,14 +68,16 @@ impl Project {
         })
     }
 
+    /// The hub's address from this computer.
+    pub fn hub(&self) -> &str {
+        let local = self.credentials.local_hub.as_ref();
+        local.unwrap_or(&self.config.hub)
+    }
+
     /// Writes both files. The token goes first: it is the part that can't be
     /// recovered.
     pub fn save(&self) -> Result<(), ProjectError> {
-        let private = self.root.join(".truce");
-        std::fs::create_dir_all(&private).map_err(io(&private))?;
-        // Keeps the folder out of git without touching the user's .gitignore.
-        let ignore = private.join(".gitignore");
-        std::fs::write(&ignore, "*\n").map_err(io(&ignore))?;
+        private_folder(&self.root)?;
 
         let path = self.root.join(CREDENTIALS_FILE);
         let mut options = std::fs::OpenOptions::new();
@@ -88,6 +93,16 @@ impl Project {
         let path = self.root.join(CONFIG_FILE);
         std::fs::write(&path, toml::to_string(&self.config)?).map_err(io(&path))
     }
+}
+
+/// Creates `.truce/`, which keeps itself out of git without touching the user's
+/// .gitignore.
+pub fn private_folder(root: &Path) -> Result<PathBuf, ProjectError> {
+    let private = root.join(".truce");
+    std::fs::create_dir_all(&private).map_err(io(&private))?;
+    let ignore = private.join(".gitignore");
+    std::fs::write(&ignore, "*\n").map_err(io(&ignore))?;
+    Ok(private)
 }
 
 fn io(path: &Path) -> impl FnOnce(std::io::Error) -> ProjectError {

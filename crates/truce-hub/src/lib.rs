@@ -12,6 +12,8 @@ use thiserror::Error;
 use tokio::net::TcpListener;
 use truce_core::Secret;
 
+pub use token::new_token;
+
 const MIN_CREATE_KEY_CHARS: usize = 16;
 
 pub struct Config {

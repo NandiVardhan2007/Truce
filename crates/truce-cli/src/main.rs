@@ -1,13 +1,12 @@
-mod commands;
-mod setup;
-
 use std::{io::IsTerminal, net::SocketAddr, path::PathBuf, process::ExitCode};
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use commands::Me;
-use setup::Tool;
 use tokio::net::TcpListener;
+use truce_cli::{
+    commands::{self, Invite, Me},
+    setup::{self, Tool},
+};
 use truce_core::Secret;
 use truce_mcp::project::{Project, ProjectError};
 
@@ -40,7 +39,17 @@ enum Command {
         #[command(flatten)]
         me: MeArgs,
     },
-    /// Join a teammate's room
+    /// Share this project's room over the internet, from this computer
+    ///
+    /// Runs a hub here and opens a free Cloudflare tunnel to it. Creates the room
+    /// the first time. Needs `cloudflared`.
+    Share {
+        /// The room's name. By default, the project folder's name
+        name: Option<String>,
+        #[command(flatten)]
+        me: MeArgs,
+    },
+    /// Join a teammate's room, or move to its new address
     Join {
         room: String,
         /// The token `truce init` printed
@@ -60,9 +69,10 @@ enum Command {
         #[arg(long)]
         base: Option<String>,
     },
-    /// Connect an AI tool to this project's room
+    /// Connect AI tools to this project's room
     Setup {
-        tool: Tool,
+        /// By default, every tool found on this computer
+        tool: Option<Tool>,
         /// Show the files instead of writing them
         #[arg(long)]
         print: bool,
@@ -123,7 +133,11 @@ async fn main() -> anyhow::Result<ExitCode> {
             token,
             hub,
             me,
-        } => commands::join(room, Secret(token), hub.as_deref(), me.into()).await?,
+        } => {
+            let token = Secret(token);
+            commands::join(Invite { room, token, hub }, me.into()).await?;
+        }
+        Command::Share { name, me } => commands::share(name, me.into()).await?,
         Command::Status => commands::status(&find_project(None)?).await?,
         Command::Check { base } => {
             if !commands::check(&find_project(None)?, base.as_deref()).await? {

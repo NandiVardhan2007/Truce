@@ -144,14 +144,9 @@ type Outcomes = Result<Value, Failure>;
 impl TruceServer {
     /// Must be called inside a Tokio runtime.
     pub fn new(project: Project) -> Self {
-        let Project {
-            root,
-            config,
-            credentials,
-        } = project;
         Self {
-            client: HubClient::start(config.hub, config.room, credentials.member_token),
-            root,
+            client: HubClient::for_project(&project),
+            root: project.root,
         }
     }
 

@@ -6,13 +6,16 @@ use gpui::{EntityInputHandler, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
 use tokio::{net::TcpListener, runtime::Runtime};
 use truce_core::{Hello, RoomState, Secret, Target};
-use truce_mcp::client::{Welcome, connect};
+use truce_mcp::{
+    client::{Welcome, connect},
+    project::{Config, Credentials},
+};
 
 use super::*;
 
 struct World {
     tokio: Runtime,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     address: SocketAddr,
 
     room: String,
@@ -40,7 +43,7 @@ impl World {
             join_token: welcome.join_token.unwrap(),
             ana: welcome.member_token.unwrap(),
             tokio,
-            _dir: dir,
+            dir,
         }
     }
 
@@ -59,6 +62,22 @@ impl World {
         let _guard = self.tokio.enter();
         let url = format!("ws://{}/ws", self.address);
         Arc::new(HubClient::start(url, self.room.clone(), token))
+    }
+
+    /// Ana's clone. She created the room, so she can invite others.
+    fn project(&self) -> Project {
+        Project {
+            root: self.dir.path().to_owned(),
+            config: Config {
+                hub: format!("ws://{}/ws", self.address),
+                room: self.room.clone(),
+            },
+            credentials: Credentials {
+                member_token: self.ana.clone(),
+                join_token: Some(self.join_token.clone()),
+                local_hub: None,
+            },
+        }
     }
 
     fn run(&self, client: &HubClient, command: Command) -> Vec<Event> {
@@ -96,8 +115,8 @@ impl World {
     ) -> (Entity<RoomWindow>, &'a mut VisualTestContext) {
         cx.executor().allow_parking();
         cx.update(crate::input::bind_keys);
-        let (client, tokio) = (self.client(self.ana.clone()), self.tokio.handle().clone());
-        let (window, cx) = cx.add_window_view(|_, cx| RoomWindow::new(client, tokio, cx));
+        let (project, tokio) = (self.project(), self.tokio.handle().clone());
+        let (window, cx) = cx.add_window_view(|_, cx| RoomWindow::new(project, tokio, cx));
         until(&window, cx, |w| w.offline.is_none());
         (window, cx)
     }
@@ -258,6 +277,82 @@ fn keeps_messages_after_reconnecting_and_marks_none_as_read(cx: &mut TestAppCont
     until(&window, cx, |w| w.messages.len() == 2);
     window.read_with(cx, |w, _| assert_eq!(w.list.item_count(), 2));
     assert_eq!(world.state(&ai).unread(me).count(), 1);
+}
+
+#[gpui::test]
+fn copies_an_invite_that_works(cx: &mut TestAppContext) {
+    let world = World::new();
+    let (_, cx) = world.open(cx);
+    click(cx, "invite".into());
+    let copied = cx.read_from_clipboard().unwrap().text().unwrap();
+    let invite: Invite = copied.parse().unwrap();
+    assert_eq!((invite.room, invite.token), (world.room, world.join_token));
+}
+
+#[gpui::test]
+fn shows_what_is_claimed_and_agreed(cx: &mut TestAppContext) {
+    let world = World::new();
+    let ben = world.join("ben");
+    let (window, cx) = world.open(cx);
+    world.run(
+        &ben,
+        Command::Claim {
+            patterns: vec!["api".into()],
+            note: Some("server".into()),
+        },
+    );
+    let id = world.propose(&ben, "/todos");
+    until(&window, cx, |w| proposals(w) == 1);
+    click(cx, format!("accept-{id}"));
+    until(&window, cx, |w| proposals(w) == 0 && !w.voting);
+    for tab in ["tab-files", "tab-contract", "tab-proposals"] {
+        click(cx, tab.into());
+        cx.run_until_parked();
+    }
+    window.update(cx, |w, cx| w.fold("contract GET /todos", cx));
+    click(cx, "tab-contract".into());
+    window.read_with(cx, |w, _| assert!(w.tab == Tab::Contract));
+}
+
+#[gpui::test]
+fn a_closed_room_can_be_opened_only_by_its_host(cx: &mut TestAppContext) {
+    let world = World::new();
+    let (window, cx) = world.open(cx);
+    let shown = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.debug_bounds("host").is_some()
+    };
+    window.update(cx, |w, cx| w.show(Err("gone".into()), cx));
+    assert!(!shown(cx));
+    window.update(cx, |w, cx| {
+        w.project.credentials.local_hub = Some("ws://127.0.0.1:1/ws".into());
+        cx.notify();
+    });
+    assert!(shown(cx));
+}
+
+#[gpui::test]
+fn follows_the_room_to_a_new_address(cx: &mut TestAppContext) {
+    let world = World::new();
+    cx.executor().allow_parking();
+    let mut project = world.project();
+    let invite = Invite::of(&project).unwrap().to_string();
+    project.config.hub = "ws://127.0.0.1:1/ws".into();
+    project.save().unwrap();
+    let tokio = world.tokio.handle().clone();
+    let (window, cx) = cx.add_window_view(|_, cx| RoomWindow::new(project, tokio, cx));
+    window.update(cx, |w, cx| {
+        w.offline_since -= BRIEF;
+        cx.notify();
+    });
+    cx.write_to_clipboard(ClipboardItem::new_string("something else".into()));
+    click(cx, "move".into());
+    window.read_with(cx, |w, _| assert!(w.move_error.is_some() && !w.moving));
+    cx.write_to_clipboard(ClipboardItem::new_string(invite));
+    click(cx, "move".into());
+    until(&window, cx, |w| w.offline.is_none());
+    let saved = Project::find(world.dir.path()).unwrap();
+    assert!(saved.config.hub.contains(&world.address.port().to_string()));
 }
 
 #[test]
