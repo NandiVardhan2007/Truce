@@ -167,6 +167,7 @@ pub fn problem(route: &Route, contract: &Value) -> Option<String> {
     Some(if methods.is_empty() {
         format!("{name} isn't in the contract")
     } else {
+        methods.sort_unstable();
         format!(
             "{name} isn't in the contract, which has only {} there",
             methods.join(", ")
