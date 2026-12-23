@@ -1,0 +1,30 @@
+[package]
+name = "truce-app"
+description = "Truce's desktop app: watch a room and take part in it"
+version.workspace = true
+edition.workspace = true
+# GPUI supports only the latest stable Rust.
+rust-version = "1.100"
+# src/input.rs is adapted from GPUI, which is Apache-2.0 only.
+license = "(MIT OR Apache-2.0) AND Apache-2.0"
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+# Pinned: GPUI is before 1.0 and its releases can break the API.
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11"] }
+serde_json.workspace = true
+tokio = { version = "1.55.0", features = ["rt-multi-thread"] }
+truce-core = { version = "0.1.0", path = "../truce-core" }
+truce-mcp = { version = "0.1.0", path = "../truce-mcp" }
+unicode-segmentation = "1.12.0"
+
+[dev-dependencies]
+gpui = { version = "=0.3.0", features = ["test-support"] }
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["net"] }
+truce-hub = { path = "../truce-hub" }

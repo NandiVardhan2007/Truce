@@ -117,6 +117,27 @@ keeps your other settings, and `--print` shows the files without writing them.
 | `truce check` | Checks your changes. Exits with an error if you shouldn't merge |
 | `truce setup <tool>` | Connects an AI tool |
 
+## Desktop app
+
+`truce-app` shows the room to people. You can watch members, messages, claims and proposals live,
+accept or reject proposals, and send messages.
+
+![The Truce desktop app, showing members, messages and an open proposal](assets/app.png)
+
+```sh
+cargo install --git https://github.com/NandiVardhan2007/Truce truce-app
+truce-app   # in a project that has joined a room
+```
+
+- **You and your AI are one member.** Your vote counts as its vote, and your messages come from the
+  same name.
+- It never marks messages as read, so your AI still gets them.
+- It shows your unread messages and everything that arrives while it's open, not the full history.
+- While it's open you count as online, so teammates can't release your claims.
+- It's built with [GPUI](https://github.com/zed-industries/gpui), which needs the latest stable Rust
+  and, on Linux, some [system packages](https://gpui.rs/docs/installation/#system-dependencies).
+  It has been tested only on Windows.
+
 ## Tools for the AI
 
 | MCP tool | What it does |
@@ -162,6 +183,7 @@ members see the same events in the same order, and a restart loses nothing.
 | `truce-hub` | The server |
 | `truce-mcp` | The hub connection, the MCP tools and the check |
 | `truce-cli` | The `truce` command |
+| `truce-app` | The desktop app |
 
 ## Security
 
@@ -194,9 +216,13 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
+These skip the desktop app, which takes a few minutes to build the first time. Add `--workspace` to
+include it.
+
 ## License
 
-Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option. One file,
+`crates/truce-app/src/input.rs`, is adapted from GPUI and is under Apache License 2.0 only.
 
 Unless you say otherwise, any contribution you submit to Truce is licensed the same way, without any
 additional terms.

@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# The desktop app pulls in about 300 crates, so it is built only when asked for.
+default-members = ["crates/truce-core", "crates/truce-hub", "crates/truce-mcp", "crates/truce-cli"]
 
 [workspace.package]
 version = "0.1.0"

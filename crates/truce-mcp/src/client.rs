@@ -105,7 +105,9 @@ pub async fn connect(url: &str, hello: &Hello) -> Result<(Socket, Welcome), Clie
     }
 }
 
-enum Link {
+/// The connection right now.
+pub enum Link {
+    /// Not connected, and why. It keeps trying.
     Down(String),
     Up(Box<View>),
 }
@@ -140,6 +142,11 @@ impl HubClient {
             Link::Up(view) => Ok(View::clone(view)),
             Link::Down(why) => Err(ClientError::Offline(why.clone())),
         }
+    }
+
+    /// The connection, for callers that react to every change.
+    pub fn link(&self) -> watch::Receiver<Link> {
+        self.link.clone()
     }
 
     /// The room if connected, without waiting.
